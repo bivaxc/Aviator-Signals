@@ -64,7 +64,7 @@ private fun AviatorApp() {
     var targetInput by remember { mutableStateOf("1.50") }
     var status by remember { mutableStateOf("Ready. Add a result or import a game screenshot.") }
     var preRoundSignal by remember { mutableStateOf("NOT GENERATED") }
-    var signalExplanation by remember { mutableStateOf("Tap the button before a round to review recent history. This is not a reliable prediction.") }
+    var signalExplanation by remember { mutableStateOf("Enter the latest result, then tap Predict Next Round for a historical baseline estimate. It cannot reliably predict Aviator.") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) readScreenshot(context, uri) { text ->
             val found = Regex("""(?i)(\d{1,4}(?:[.,]\d{1,2})?)\s*x""").findAll(text)
@@ -139,23 +139,22 @@ private fun AviatorApp() {
                     Text(signalExplanation, color = Muted, style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(10.dp))
                     Button(onClick = {
-                        val checkTarget = targetInput.replace(",", ".").toDoubleOrNull()?.takeIf { it in 1.01..100.0 }
-                        if (checkTarget == null) {
-                            preRoundSignal = "INVALID TARGET"
-                            signalExplanation = "Enter a test target between 1.01x and 100.00x."
-                        } else if (rounds.size < 30) {
-                            preRoundSignal = "INSUFFICIENT DATA"
-                            signalExplanation = "Add at least 30 rounds. More data still cannot reliably predict the next round."
+                        if (rounds.size < 10) {
+                            preRoundSignal = "NEED MORE RESULTS"
+                            signalExplanation = "Enter at least 10 recent round results. The estimate will use the latest 30 results when available."
                         } else {
-                            val sample = rounds.takeLast(30)
-                            val hits = sample.count { it >= checkTarget }
-                            val rate = hits * 100.0 / sample.size
-                            preRoundSignal = "NO BET"
+                            val sample = rounds.takeLast(30).sorted()
+                            val median = if (sample.size % 2 == 0)
+                                (sample[sample.size / 2 - 1] + sample[sample.size / 2]) / 2.0
+                            else sample[sample.size / 2]
+                            val lower = sample[((sample.size - 1) * 25 / 100)]
+                            val upper = sample[((sample.size - 1) * 75 / 100)]
+                            preRoundSignal = String.format(Locale.US, "BASELINE GUESS: %.2fx", median)
                             signalExplanation = String.format(Locale.US,
-                                "Last 30 rounds: %.0f%% (%d of 30) reached %.2fx. This is historical frequency, not the probability of the next round. No reliable betting edge is established.",
-                                rate, hits, checkTarget)
+                                "Based on the last %d results. The middle half of those results ranged from %.2fx to %.2fx. This is a simple historical baseline, not a reliable prediction. The next round may be far outside this range.",
+                                sample.size, lower, upper)
                         }
-                    }, modifier = Modifier.fillMaxWidth()) { Text("GENERATE PRE-ROUND CHECK") }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("PREDICT NEXT ROUND") }
                 }
             }
 
