@@ -102,8 +102,19 @@ private fun AviatorApp() {
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Red, background = Navy, surface = Panel)) {
         Column(Modifier.fillMaxSize().background(Navy).padding(18.dp)) {
-            Text("AVIATOR", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
-            Text("SIGNALS  •  STATISTICS  •  ROUND LOG", color = Muted, style = MaterialTheme.typography.labelSmall)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("✈", color = Red, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Black)
+                Column {
+                    Text("AVIATOR", color = Color.White, style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Black, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("SIGNAL", color = Red, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Black,
+                            letterSpacing = androidx.compose.ui.unit.TextUnit(2f, androidx.compose.ui.unit.TextUnitType.Sp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("• LIVE ROUND LOG", color = Muted, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
             Spacer(Modifier.height(16.dp))
 
             Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
