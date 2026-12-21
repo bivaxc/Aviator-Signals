@@ -34,6 +34,7 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import org.json.JSONArray
 import java.util.Locale
+import kotlin.math.sqrt
 import kotlin.math.roundToInt
 
 private val Navy = Color(0xFF101827)
@@ -60,6 +61,7 @@ private fun AviatorApp() {
     val context = LocalContext.current
     var rounds by remember { mutableStateOf(loadRounds(context)) }
     var input by remember { mutableStateOf("") }
+    var targetInput by remember { mutableStateOf("1.50") }
     var status by remember { mutableStateOf("Ready. Add a result or import a game screenshot.") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) readScreenshot(context, uri) { text ->
@@ -70,7 +72,7 @@ private fun AviatorApp() {
                 rounds = (rounds + found).takeLast(300)
                 saveRounds(context, rounds)
                 status = "Imported ${found.size} multiplier(s) from screenshot."
-                notify(context, "Screenshot processed", "${found.size} multiplier(s) added to history.")
+                notify(context, "Results updated", "${found.size} round(s) added. Session signal refreshed.")
             } else status = "No multiplier like 1.25x was detected. Try a clearer screenshot."
         }
     }
@@ -80,35 +82,63 @@ private fun AviatorApp() {
             permission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
+
     val recent = rounds.takeLast(20)
     val average = if (recent.isNotEmpty()) recent.average() else 0.0
     val under2 = if (recent.isNotEmpty()) recent.count { it < 2.0 } * 100.0 / recent.size else 0.0
-    val signal = when {
-        rounds.size < 10 -> "COLLECTING DATA"
-        under2 >= 50 -> "HIGH RECENT LOW-CRASH FREQUENCY"
-        under2 >= 30 -> "MIXED RECENT DISTRIBUTION"
-        else -> "FEWER LOW CRASHES IN RECENT SAMPLE"
+    val deviation = if (recent.size > 1) sqrt(recent.map { (it - average) * (it - average) }.average()) else 0.0
+    val coefficient = if (average > 0.0) deviation / average else 0.0
+    val volatility = when {
+        recent.size < 10 -> "WAIT • COLLECTING DATA"
+        coefficient >= 1.0 -> "HIGH VARIABILITY"
+        coefficient >= 0.5 -> "MODERATE VARIABILITY"
+        else -> "LOW VARIABILITY"
     }
+    val lowRun = rounds.asReversed().takeWhile { it < 2.0 }.size
+    val sessionAlert = lowRun >= 3
+    val target = targetInput.replace(",", ".").toDoubleOrNull()?.takeIf { it in 1.01..100.0 }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Red, background = Navy, surface = Panel)) {
         Column(Modifier.fillMaxSize().background(Navy).padding(18.dp)) {
             Text("AVIATOR", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
             Text("SIGNALS  •  STATISTICS  •  ROUND LOG", color = Muted, style = MaterialTheme.typography.labelSmall)
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
+
             Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("STATISTICAL STATUS", color = Muted, style = MaterialTheme.typography.labelSmall)
+                    Text("CURRENT SESSION SIGNAL", color = Muted, style = MaterialTheme.typography.labelSmall)
                     Spacer(Modifier.height(8.dp))
-                    Text(signal, color = Color.White, fontWeight = FontWeight.Bold)
-                    Text("Not a prediction of the next crash. Past rounds do not determine future outcomes.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    Text("WAIT", color = Red, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
+                    Text("No reliable next-round prediction is available. Use the volatility reading below as a description of recorded results, not a betting cue.",
+                        color = Muted, style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    Text("RECENT VOLATILITY", color = Muted, style = MaterialTheme.typography.labelSmall)
+                    Text(volatility, color = Color.White, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
                         Metric("ROUNDS", rounds.size.toString())
                         Metric("20-ROUND AVG", if (recent.isEmpty()) "-" else String.format(Locale.US, "%.2fx", average))
                         Metric("BELOW 2x", if (recent.isEmpty()) "-" else "${under2.roundToInt()}%")
                     }
+                    if (sessionAlert) {
+                        Spacer(Modifier.height(12.dp))
+                        Text("SESSION ALERT: ${lowRun} consecutive results below 2x. Consider pausing. This does not predict the next round.",
+                            color = Color(0xFFFFC36B), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
+
+            Spacer(Modifier.height(14.dp))
+            Text("YOUR TEST CASH-OUT TARGET", color = Color.White, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = targetInput, onValueChange = { targetInput = it }, modifier = Modifier.weight(1f),
+                    singleLine = true, placeholder = { Text("e.g. 1.50") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White))
+                Text(if (target != null) String.format(Locale.US, "%.2fx", target) else "Invalid", color = if (target != null) Color(0xFF55D6A0) else Red, fontWeight = FontWeight.Bold)
+            }
+            Text("This is your own testing threshold, not an app-generated winning recommendation.", color = Muted, style = MaterialTheme.typography.bodySmall)
+
             Spacer(Modifier.height(14.dp))
             Text("ADD ROUND RESULT", color = Color.White, fontWeight = FontWeight.Bold)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -120,7 +150,8 @@ private fun AviatorApp() {
                     val v = input.replace(",", ".").toDoubleOrNull()
                     if (v != null && v >= 1.0 && v <= 10000.0) {
                         rounds = (rounds + v).takeLast(300); saveRounds(context, rounds)
-                        input = ""; status = "Round saved locally."; notify(context, "Round saved", "New result: ${"%.2f".format(v)}x")
+                        input = ""; status = "Round saved. Session signal refreshed."
+                        notify(context, "Round saved", "New result: ${String.format(Locale.US, "%.2f", v)}x. Signal refreshed.")
                     } else status = "Enter a valid multiplier of at least 1.00."
                 }) { Text("ADD") }
             }
@@ -130,7 +161,7 @@ private fun AviatorApp() {
             }
             Spacer(Modifier.height(8.dp))
             Text(status, color = Muted, style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("ROUND HISTORY", color = Color.White, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
@@ -145,7 +176,7 @@ private fun AviatorApp() {
                     }
                 }
             }
-            Text("LOCAL DEMO • NO BET PLACEMENT • NO GUARANTEED SIGNALS", color = Muted, style = MaterialTheme.typography.labelSmall)
+            Text("LOCAL ANALYSIS • MANUAL/OCR RESULTS • NO BET PLACEMENT", color = Muted, style = MaterialTheme.typography.labelSmall)
         }
     }
 }
