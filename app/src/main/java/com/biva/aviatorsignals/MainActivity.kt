@@ -63,6 +63,8 @@ private fun AviatorApp() {
     var input by remember { mutableStateOf("") }
     var targetInput by remember { mutableStateOf("1.50") }
     var status by remember { mutableStateOf("Ready. Add a result or import a game screenshot.") }
+    var preRoundSignal by remember { mutableStateOf("NOT GENERATED") }
+    var signalExplanation by remember { mutableStateOf("Tap the button before a round to review recent history. This is not a reliable prediction.") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) readScreenshot(context, uri) { text ->
             val found = Regex("""(?i)(\d{1,4}(?:[.,]\d{1,2})?)\s*x""").findAll(text)
@@ -125,6 +127,35 @@ private fun AviatorApp() {
                         Text("SESSION ALERT: ${lowRun} consecutive results below 2x. Consider pausing. This does not predict the next round.",
                             color = Color(0xFFFFC36B), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
                     }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text("NEXT-ROUND CHECK", color = Muted, style = MaterialTheme.typography.labelSmall)
+                    Spacer(Modifier.height(6.dp))
+                    Text(preRoundSignal, color = Red, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
+                    Text(signalExplanation, color = Muted, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = {
+                        val checkTarget = targetInput.replace(",", ".").toDoubleOrNull()?.takeIf { it in 1.01..100.0 }
+                        if (checkTarget == null) {
+                            preRoundSignal = "INVALID TARGET"
+                            signalExplanation = "Enter a test target between 1.01x and 100.00x."
+                        } else if (rounds.size < 30) {
+                            preRoundSignal = "INSUFFICIENT DATA"
+                            signalExplanation = "Add at least 30 rounds. More data still cannot reliably predict the next round."
+                        } else {
+                            val sample = rounds.takeLast(30)
+                            val hits = sample.count { it >= checkTarget }
+                            val rate = hits * 100.0 / sample.size
+                            preRoundSignal = "NO BET"
+                            signalExplanation = String.format(Locale.US,
+                                "Last 30 rounds: %.0f%% (%d of 30) reached %.2fx. This is historical frequency, not the probability of the next round. No reliable betting edge is established.",
+                                rate, hits, checkTarget)
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("GENERATE PRE-ROUND CHECK") }
                 }
             }
 
